@@ -189,7 +189,7 @@ func mergeConfiguration(configurations dynamic.Configurations, defaultEntryPoint
 // The conflict on that copy is arbitrated by falling back to the default TLS options,
 // unless strictTLSOptions is enabled, in which case the copy is flagged as conflicting,
 // which disables it.
-func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions bool) map[string]*dynamic.Router {
+func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, models map[string]*dynamic.Model, strictTLSOptions bool) map[string]*dynamic.Router {
 	if len(routers) == 0 {
 		return routers
 	}
@@ -206,7 +206,11 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 			continue
 		}
 
+		// applyModel left a router whose entryPoints have different default options with a single entryPoint.
 		router.TLS.ResolvedOptions = traefiktls.DefaultTLSConfigName
+		if len(router.EntryPoints) > 0 {
+			router.TLS.ResolvedOptions = defaultTLSOptionsName(models, router.EntryPoints[0])
+		}
 		if len(router.TLS.Options) > 0 && router.TLS.Options != traefiktls.DefaultTLSConfigName {
 			router.TLS.ResolvedOptions = provider.GetQualifiedName(provider.AddInContext(context.Background(), name), router.TLS.Options)
 		}
@@ -223,7 +227,7 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 	// Resolve the TLS options independently for each entryPoint.
 	conflictingRouters := make(map[string][]string, len(routersByEntryPoint))
 	for ep, epRouters := range routersByEntryPoint {
-		conflictingRouters[ep] = findConflictingRouters(ep, epRouters, strictTLSOptions)
+		conflictingRouters[ep] = findConflictingRouters(ep, defaultTLSOptionsName(models, ep), epRouters, strictTLSOptions)
 	}
 
 	for name, router := range routers {
@@ -234,7 +238,7 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 				if strictTLSOptions {
 					rt.TLS.ConflictingOptions = true
 				} else {
-					rt.TLS.ResolvedOptions = traefiktls.DefaultTLSConfigName
+					rt.TLS.ResolvedOptions = defaultTLSOptionsName(models, ep)
 				}
 				rt.EntryPoints = []string{ep}
 				// The new name is not collision free but has very small possibility to collide.
@@ -253,11 +257,21 @@ func resolveHTTPTLSOptions(routers map[string]*dynamic.Router, strictTLSOptions 
 	return newRouters
 }
 
+// defaultTLSOptionsName returns the name of the TLS options the given entryPoint uses
+// when the SNI selects none: the ones of its http.tls configuration, or the default ones.
+func defaultTLSOptionsName(models map[string]*dynamic.Model, ep string) string {
+	model, ok := models[ep+"@internal"]
+	if !ok || model.TLS == nil || model.TLS.Options == "" {
+		return traefiktls.DefaultTLSConfigName
+	}
+	return model.TLS.Options
+}
+
 // findConflictingRouters returns the names of the routers, among the given
 // single-entryPoint routers, that serve a host (SNI) also served by another router
 // with a different resolved TLS option. Such routers are arbitrated by falling back
 // to the default TLS options, or, when strictTLSOptions is enabled, by disabling them.
-func findConflictingRouters(ep string, routers map[string]*dynamic.Router, strictTLSOptions bool) []string {
+func findConflictingRouters(ep, defaultOptions string, routers map[string]*dynamic.Router, strictTLSOptions bool) []string {
 	var conflicting []string
 
 	// For each host (SNI, already lower-cased by the domain parsing), the routers
@@ -277,7 +291,7 @@ func findConflictingRouters(ep string, routers map[string]*dynamic.Router, stric
 
 		// The configured TLSOptions on a router without a domain in its rule cannot be selected when evaluating the SNI,
 		// so if it is not the default one, it is a conflict.
-		if len(domains) == 0 && router.TLS.ResolvedOptions != traefiktls.DefaultTLSConfigName {
+		if len(domains) == 0 && router.TLS.ResolvedOptions != defaultOptions {
 			conflicting = append(conflicting, name)
 
 			if strictTLSOptions {

@@ -37,6 +37,7 @@ type Manager struct {
 	conf                *runtime.Configuration
 	providersPrecedence []string
 	readTimeouts        map[string]time.Duration
+	defaultTLSOptions   map[string]string
 }
 
 // NewManager Creates a new Manager.
@@ -60,6 +61,11 @@ func NewManager(conf *runtime.Configuration,
 		providersPrecedence: providersPrecedence,
 		readTimeouts:        readTimeouts,
 	}
+}
+
+// SetDefaultTLSOptions sets, by entryPoint name, the TLS options used when the SNI selects none.
+func (m *Manager) SetDefaultTLSOptions(options map[string]string) {
+	m.defaultTLSOptions = options
 }
 
 // BuildHandlers builds the handlers for the given entrypoints.
@@ -112,7 +118,11 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 	// Even though the error is seemingly ignored (aside from logging it),
 	// we actually rely later on the fact that a tls config is nil (which happens when an error is returned) to take special steps
 	// when assigning a handler to a route.
-	defaultTLSConf, err := m.tlsManager.Get(traefiktls.DefaultTLSStoreName, traefiktls.DefaultTLSConfigName)
+	defaultTLSOptionsName := traefiktls.DefaultTLSConfigName
+	if name := m.defaultTLSOptions[entryPointName]; name != "" {
+		defaultTLSOptionsName = name
+	}
+	defaultTLSConf, err := m.tlsManager.Get(traefiktls.DefaultTLSStoreName, defaultTLSOptionsName)
 	if err != nil {
 		log.Ctx(ctx).Error().Err(err).Msg("Error during the build of the default TLS configuration")
 	}
@@ -127,7 +137,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 
 		// Even if the TLS options mismatch between the configured and the resolved one is handled in the aggregator
 		// we also have to handle it here to be able to mark the router in error.
-		tlsOptionsName := traefiktls.DefaultTLSConfigName
+		tlsOptionsName := defaultTLSOptionsName
 		if len(routerHTTPConfig.TLS.Options) > 0 && routerHTTPConfig.TLS.Options != traefiktls.DefaultTLSConfigName {
 			tlsOptionsName = provider.GetQualifiedName(ctxRouter, routerHTTPConfig.TLS.Options)
 		}
@@ -146,7 +156,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 			// This is only about choosing the TLS configuration.
 			// The actual routing will be done further on by the HTTPS handler.
 			// See examples below.
-			router.AddHTTPTLSConfig("*", defaultTLSConf, traefiktls.DefaultTLSConfigName)
+			router.AddHTTPTLSConfig("*", defaultTLSConf, defaultTLSOptionsName)
 
 			// The server name (from a Host(SNI) rule) is the only parameter (available in HTTP routing rules) on which we can map a TLS config,
 			// because it is the only one accessible before decryption (we obtain it during the ClientHello).
@@ -171,7 +181,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 			//	# When a request for "/foo" comes, even though it won't be routed by httpRouter2,
 			//	# if its SNI is set to foo.com, myTLSOptions will be used for the TLS connection.
 			//	# Otherwise, it will fallback to the default TLS config.
-			if tlsOptionsName != traefiktls.DefaultTLSConfigName {
+			if tlsOptionsName != defaultTLSOptionsName {
 				logger.Warn().Msgf("No domain found in rule %v, the TLS option %s cannot be applied", routerHTTPConfig.Rule, tlsOptionsName)
 				routerHTTPConfig.AddError(fmt.Errorf("no domain found in rule %v, the TLS option %s cannot be applied", routerHTTPConfig.Rule, tlsOptionsName), false)
 			}
@@ -211,6 +221,7 @@ func (m *Manager) buildEntryPointHandler(ctx context.Context, entryPointName str
 
 	// Keep in mind that defaultTLSConf might be nil here.
 	router.SetHTTPSHandler(handlerHTTPS, defaultTLSConf)
+	router.httpsTLSOptionsName = defaultTLSOptionsName
 
 	m.addTCPHandlers(ctx, entryPointName, configs, router)
 

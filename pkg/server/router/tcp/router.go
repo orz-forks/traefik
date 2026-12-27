@@ -50,7 +50,8 @@ type Router struct {
 	httpsHandler http.Handler
 
 	// TLS configs.
-	httpsTLSConfig *tls.Config // default TLS config
+	httpsTLSConfig      *tls.Config // default TLS config
+	httpsTLSOptionsName string      // name of the options httpsTLSConfig comes from
 	// hostHTTPTLSConfig contains TLS configs keyed by SNI.
 	// A nil config is the hint to set up a brokenTLSRouter.
 	hostHTTPTLSConfig map[string]tlsConfigWithOptionsName // TLS configs keyed by SNI
@@ -77,6 +78,8 @@ func NewRouter(providersPrecedence []string) (*Router, error) {
 		muxerTCP:    *muxTCP,
 		muxerTCPTLS: *muxTCPTLS,
 		muxerHTTPS:  *muxHTTPS,
+
+		httpsTLSOptionsName: traefiktls.DefaultTLSConfigName,
 	}, nil
 }
 
@@ -86,7 +89,7 @@ func (r *Router) HTTP3TLSConfigMatcherFunc() func(connData tcpmuxer.ConnData) (*
 	return func(connData tcpmuxer.ConnData) (*tls.Config, string, error) {
 		h, _ := r.muxerHTTPS.Match(connData)
 		if h == nil {
-			return r.httpsTLSConfig, traefiktls.DefaultTLSConfigName, nil
+			return r.httpsTLSConfig, r.httpsTLSOptionsName, nil
 		}
 
 		if tlsHandler, ok := h.(*tcp.TLSHandler); ok {
@@ -305,7 +308,7 @@ func (r *Router) SetHTTPSForwarder(handler tcp.Handler) {
 	r.httpsForwarder = &tcp.TLSHandler{
 		Next:           handler,
 		Config:         r.httpsTLSConfig,
-		TLSOptionsName: "default",
+		TLSOptionsName: r.httpsTLSOptionsName,
 	}
 }
 

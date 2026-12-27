@@ -29,6 +29,8 @@ type RouterFactory struct {
 
 	allowACMEByPass map[string]bool
 	readTimeouts    map[string]time.Duration
+	// defaultTLSOptions holds the TLS options an entryPoint uses when the SNI selects none.
+	defaultTLSOptions map[string]string
 
 	managerFactory *service.ManagerFactory
 
@@ -59,12 +61,17 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 
 	allowACMEByPass := map[string]bool{}
 	readTimeouts := map[string]time.Duration{}
+	defaultTLSOptions := map[string]string{}
 	var entryPointsTCP, entryPointsUDP []string
 	for name, ep := range staticConfiguration.EntryPoints {
 		allowACMEByPass[name] = ep.AllowACMEByPass || !handlesTLSChallenge
 
 		if ep.Transport != nil && ep.Transport.RespondingTimeouts != nil {
 			readTimeouts[name] = time.Duration(ep.Transport.RespondingTimeouts.ReadTimeout)
+		}
+
+		if ep.HTTP.TLS != nil && ep.HTTP.TLS.Options != "" {
+			defaultTLSOptions[name] = ep.HTTP.TLS.Options
 		}
 
 		protocol, err := ep.GetProtocol()
@@ -100,6 +107,7 @@ func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *
 		dialerManager:       dialerManager,
 		allowACMEByPass:     allowACMEByPass,
 		readTimeouts:        readTimeouts,
+		defaultTLSOptions:   defaultTLSOptions,
 		parser:              parser,
 		providersPrecedence: providersPrecedence,
 	}, nil
@@ -136,6 +144,7 @@ func (f *RouterFactory) CreateRouters(rtConf *runtime.Configuration) (map[string
 	middlewaresTCPBuilder := tcpmiddleware.NewBuilder(rtConf.TCPMiddlewares)
 
 	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, handlersNonTLS, handlersTLS, f.tlsManager, f.providersPrecedence, f.readTimeouts)
+	rtTCPManager.SetDefaultTLSOptions(f.defaultTLSOptions)
 	routersTCP := rtTCPManager.BuildHandlers(ctx, f.entryPointsTCP)
 
 	for ep, r := range routersTCP {

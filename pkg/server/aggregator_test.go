@@ -1250,7 +1250,7 @@ func Test_applyModel_tlsOptionsPerRouter(t *testing.T) {
 
 	// The entryPoint options name is resolved with the provider of each router.
 	// With one shared TLS config, the two routers cannot resolve to different names.
-	routers := resolveHTTPTLSOptions(applyModel(cfg).HTTP.Routers, false)
+	routers := resolveHTTPTLSOptions(applyModel(cfg).HTTP.Routers, cfg.HTTP.Models, false)
 
 	require.NotNil(t, routers["foo@file"].TLS)
 	require.NotNil(t, routers["bar@http"].TLS)
@@ -1443,7 +1443,7 @@ func Test_resolveHTTPTLSOptions(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			t.Parallel()
 
-			got := resolveHTTPTLSOptions(test.routers, test.strictTLSOptions)
+			got := resolveHTTPTLSOptions(test.routers, nil, test.strictTLSOptions)
 
 			for name, want := range test.expected {
 				rt, ok := got[name]
@@ -1457,6 +1457,43 @@ func Test_resolveHTTPTLSOptions(t *testing.T) {
 			for _, name := range test.unexpectedRouters {
 				_, ok := got[name]
 				require.False(t, ok, "router %q is present", name)
+			}
+		})
+	}
+}
+
+func Test_resolveHTTPTLSOptions_entryPointDefault(t *testing.T) {
+	models := map[string]*dynamic.Model{
+		"ingress@internal": {TLS: &dynamic.RouterTLSConfig{Options: "mtls@file"}},
+		"entry@internal":   {TLS: &dynamic.RouterTLSConfig{}},
+	}
+	router := func(ep, rule, options string) *dynamic.Router {
+		return &dynamic.Router{EntryPoints: []string{ep}, Rule: rule, TLS: &dynamic.RouterTLSConfig{Options: options}}
+	}
+
+	testCases := []struct {
+		desc     string
+		router   *dynamic.Router
+		expected string
+	}{
+		{desc: "host without options", router: router("ingress", "Host(`foo.com`)", ""), expected: "mtls@file"},
+		{desc: "host naming the default options", router: router("ingress", "Host(`foo.com`)", "default"), expected: "mtls@file"},
+		{desc: "no domain in the rule", router: router("ingress", "HostRegexp(`^.+$`)", ""), expected: "mtls@file"},
+		{desc: "no domain in the rule, naming the entryPoint's options", router: router("ingress", "HostRegexp(`^.+$`)", "mtls@file"), expected: "mtls@file"},
+		{desc: "no domain in the rule, naming others", router: router("ingress", "HostRegexp(`^.+$`)", "loose"), expected: "mtls@file"},
+		{desc: "host naming others", router: router("ingress", "Host(`foo.com`)", "loose"), expected: "loose@file"},
+		{desc: "entryPoint without options", router: router("entry", "HostRegexp(`^.+$`)", ""), expected: "default"},
+		{desc: "entryPoint without a model", router: router("web", "Host(`foo.com`)", ""), expected: "default"},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			got := resolveHTTPTLSOptions(map[string]*dynamic.Router{"r@file": test.router}, models, false)
+			require.Len(t, got, 1)
+			for _, rt := range got {
+				assert.Equal(t, test.expected, rt.TLS.ResolvedOptions)
 			}
 		})
 	}
