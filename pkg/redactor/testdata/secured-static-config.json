@@ -220,21 +220,6 @@
         "ns2"
       ]
     },
-    "ecs": {
-      "constraints": "Label(\"foo\", \"bar\")",
-      "exposedByDefault": true,
-      "refreshSeconds": 42,
-      "defaultRule": "PathPrefix(`/`)",
-      "clusters": [
-        "Cluster1",
-        "Cluster2"
-      ],
-      "autoDiscoverClusters": true,
-      "ecsAnywhere": true,
-      "region": "Awsregion",
-      "accessKeyID": "xxxx",
-      "secretAccessKey": "xxxx"
-    },
     "consul": {
       "rootKey": "RootKey",
       "token": "xxxx",

@@ -219,21 +219,6 @@
         "xxxx"
       ]
     },
-    "ecs": {
-      "constraints": "Label(\"foo\", \"bar\")",
-      "exposedByDefault": true,
-      "refreshSeconds": 42,
-      "defaultRule": "xxxx",
-      "clusters": [
-        "Cluster1",
-        "Cluster2"
-      ],
-      "autoDiscoverClusters": true,
-      "ecsAnywhere": true,
-      "region": "Awsregion",
-      "accessKeyID": "xxxx",
-      "secretAccessKey": "xxxx"
-    },
     "consul": {
       "rootKey": "xxxx",
       "token": "xxxx",

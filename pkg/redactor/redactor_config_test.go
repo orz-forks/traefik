@@ -20,7 +20,6 @@ import (
 	"github.com/traefik/traefik/v3/pkg/provider/acme"
 	"github.com/traefik/traefik/v3/pkg/provider/consulcatalog"
 	"github.com/traefik/traefik/v3/pkg/provider/docker"
-	"github.com/traefik/traefik/v3/pkg/provider/ecs"
 	"github.com/traefik/traefik/v3/pkg/provider/file"
 	"github.com/traefik/traefik/v3/pkg/provider/http"
 	"github.com/traefik/traefik/v3/pkg/provider/kubernetes/crd"
@@ -718,19 +717,6 @@ func fullStaticConfiguration() *static.Configuration {
 		ExposedByDefault:  true,
 		DefaultRule:       "PathPrefix(`/`)",
 		Namespaces:        []string{"ns1", "ns2"},
-	}
-
-	config.Providers.Ecs = &ecs.Provider{
-		Constraints:          `Label("foo", "bar")`,
-		ExposedByDefault:     true,
-		RefreshSeconds:       42,
-		DefaultRule:          "PathPrefix(`/`)",
-		Clusters:             []string{"Cluster1", "Cluster2"},
-		AutoDiscoverClusters: true,
-		ECSAnywhere:          true,
-		Region:               "Awsregion",
-		AccessKeyID:          "AwsAccessKeyID",
-		SecretAccessKey:      "AwsSecretAccessKey",
 	}
 
 	config.Providers.Consul = &consul.ProviderBuilder{

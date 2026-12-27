@@ -109,10 +109,6 @@ func NewProviderAggregator(conf static.Providers) *ProviderAggregator {
 		p.quietAddProvider(conf.KubernetesGateway)
 	}
 
-	if conf.Ecs != nil {
-		p.quietAddProvider(conf.Ecs)
-	}
-
 	if conf.ConsulCatalog != nil {
 		for _, pvd := range conf.ConsulCatalog.BuildProviders() {
 			p.quietAddProvider(pvd)
