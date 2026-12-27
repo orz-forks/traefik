@@ -17,7 +17,6 @@ import (
 	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
 	"github.com/traefik/traefik/v3/pkg/ping"
 	"github.com/traefik/traefik/v3/pkg/plugins"
-	"github.com/traefik/traefik/v3/pkg/provider/acme"
 	"github.com/traefik/traefik/v3/pkg/provider/consulcatalog"
 	"github.com/traefik/traefik/v3/pkg/provider/docker"
 	"github.com/traefik/traefik/v3/pkg/provider/file"
@@ -922,35 +921,6 @@ func fullStaticConfiguration() *static.Configuration {
 		CnameFlattening: true,
 		ResolvConfig:    "foobar",
 		ResolvDepth:     42,
-	}
-
-	config.CertificatesResolvers = map[string]static.CertificateResolver{
-		"CertificateResolver0": {
-			ACME: &acme.Configuration{
-				Email:                "acme Email",
-				CAServer:             "CAServer",
-				CertificatesDuration: 42,
-				PreferredChain:       "foobar",
-				Storage:              "Storage",
-				KeyType:              "MyKeyType",
-				DNSChallenge: &acme.DNSChallenge{
-					Provider:                "DNSProvider",
-					DelayBeforeCheck:        42,
-					Resolvers:               []string{"resolver1", "resolver2"},
-					DisablePropagationCheck: true,
-					Propagation: acme.Propagation{
-						DisableChecks:     true,
-						DisableANSChecks:  true,
-						RequireAllRNS:     true,
-						DelayBeforeChecks: 42,
-					},
-				},
-				HTTPChallenge: &acme.HTTPChallenge{
-					EntryPoint: "MyEntryPoint",
-				},
-				TLSChallenge: &acme.TLSChallenge{},
-			},
-		},
 	}
 
 	config.Experimental = &static.Experimental{

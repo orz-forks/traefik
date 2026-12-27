@@ -3,19 +3,15 @@ package static
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
-	legolog "github.com/go-acme/lego/v5/log"
 	"github.com/rs/zerolog/log"
-	slogzerolog "github.com/samber/slog-zerolog/v2"
 	ptypes "github.com/traefik/paerser/types"
 	otypes "github.com/traefik/traefik/v3/pkg/observability/types"
 	"github.com/traefik/traefik/v3/pkg/ping"
-	acmeprovider "github.com/traefik/traefik/v3/pkg/provider/acme"
 	"github.com/traefik/traefik/v3/pkg/provider/consulcatalog"
 	"github.com/traefik/traefik/v3/pkg/provider/docker"
 	"github.com/traefik/traefik/v3/pkg/provider/file"
@@ -48,9 +44,6 @@ const (
 
 	// DefaultReadTimeout defines the default maximum duration for reading the entire request, including the body.
 	DefaultReadTimeout = 60 * time.Second
-
-	// DefaultAcmeCAServer is the default ACME API endpoint.
-	DefaultAcmeCAServer = "https://acme-v02.api.letsencrypt.org/directory"
 
 	// DefaultUDPTimeout defines how long to wait by default on an idle session,
 	// before releasing all resources related to that session.
@@ -132,8 +125,7 @@ type SpiffeClientConfig struct {
 
 // CertificateResolver contains the configuration for the different types of certificates resolver.
 type CertificateResolver struct {
-	ACME      *acmeprovider.Configuration `description:"Enables ACME (Let's Encrypt) automatic SSL." json:"acme,omitempty" toml:"acme,omitempty" yaml:"acme,omitempty" export:"true"`
-	Tailscale *struct{}                   `description:"Enables Tailscale certificate resolution." json:"tailscale,omitempty" toml:"tailscale,omitempty" yaml:"tailscale,omitempty" label:"allowEmpty" file:"allowEmpty" export:"true"`
+	Tailscale *struct{} `description:"Enables Tailscale certificate resolution." json:"tailscale,omitempty" toml:"tailscale,omitempty" yaml:"tailscale,omitempty" label:"allowEmpty" file:"allowEmpty" export:"true"`
 }
 
 // Global holds the global configuration.
@@ -414,76 +406,10 @@ func (c *Configuration) SetEffectiveConfiguration() {
 	if c.Core != nil && c.Providers.KubernetesIngress != nil {
 		c.Providers.KubernetesIngress.DefaultRuleSyntax = c.Core.DefaultRuleSyntax
 	}
-
-	for _, resolver := range c.CertificatesResolvers {
-		if resolver.ACME == nil {
-			continue
-		}
-
-		if resolver.ACME.DNSChallenge == nil {
-			continue
-		}
-
-		switch resolver.ACME.DNSChallenge.Provider {
-		case "googledomains", "cloudxns", "brandit":
-			log.Warn().Msgf("%s DNS provider is deprecated.", resolver.ACME.DNSChallenge.Provider)
-		case "dnspod":
-			log.Warn().Msgf("%s provider is deprecated, please use 'tencentcloud' provider instead.", resolver.ACME.DNSChallenge.Provider)
-		case "azure":
-			log.Warn().Msgf("%s provider is deprecated, please use 'azuredns' provider instead.", resolver.ACME.DNSChallenge.Provider)
-		}
-
-		if resolver.ACME.DNSChallenge.DisablePropagationCheck {
-			log.Warn().Msgf("disablePropagationCheck is now deprecated, please use propagation.disableChecks instead.")
-
-			resolver.ACME.DNSChallenge.Propagation.DisableChecks = true
-		}
-
-		if resolver.ACME.DNSChallenge.DelayBeforeCheck > 0 {
-			log.Warn().Msgf("delayBeforeCheck is now deprecated, please use propagation.delayBeforeChecks instead.")
-
-			resolver.ACME.DNSChallenge.Propagation.DelayBeforeChecks = resolver.ACME.DNSChallenge.DelayBeforeCheck
-		}
-	}
-
-	for _, resolver := range c.CertificatesResolvers {
-		if resolver.ACME == nil {
-			continue
-		}
-
-		if resolver.ACME.DNSChallenge == nil {
-			continue
-		}
-
-		switch resolver.ACME.DNSChallenge.Provider {
-		case "googledomains", "cloudxns", "brandit":
-			log.Warn().Msgf("%s DNS provider is deprecated.", resolver.ACME.DNSChallenge.Provider)
-		case "dnspod":
-			log.Warn().Msgf("%s provider is deprecated, please use 'tencentcloud' provider instead.", resolver.ACME.DNSChallenge.Provider)
-		case "azure":
-			log.Warn().Msgf("%s provider is deprecated, please use 'azuredns' provider instead.", resolver.ACME.DNSChallenge.Provider)
-		}
-	}
-
-	c.initACMEProvider()
 }
 
 // ValidateConfiguration validate that configuration is coherent.
 func (c *Configuration) ValidateConfiguration() error {
-	for name, resolver := range c.CertificatesResolvers {
-		if resolver.ACME != nil && resolver.Tailscale != nil {
-			return fmt.Errorf("unable to initialize certificates resolver %q, as ACME and Tailscale providers are mutually exclusive", name)
-		}
-
-		if resolver.ACME == nil {
-			continue
-		}
-
-		if len(resolver.ACME.Storage) == 0 {
-			return fmt.Errorf("unable to initialize certificates resolver %q with no storage location for the certificates", name)
-		}
-	}
-
 	if c.Core != nil {
 		switch c.Core.DefaultRuleSyntax {
 		case "v3": // NOOP
@@ -629,40 +555,4 @@ func (c *Configuration) HasDeniedEncodedCharacters() bool {
 
 func (c *Configuration) hasUserDefinedEntrypoint() bool {
 	return len(c.EntryPoints) != 0
-}
-
-func (c *Configuration) initACMEProvider() {
-	for _, resolver := range c.CertificatesResolvers {
-		if resolver.ACME != nil {
-			resolver.ACME.CAServer = getSafeACMECAServer(resolver.ACME.CAServer)
-		}
-	}
-
-	legolog.SetDefault(
-		slog.New(
-			slogzerolog.Option{Logger: &log.Logger}.
-				NewZerologHandler().
-				WithAttrs([]slog.Attr{slog.String("lib", "lego")}),
-		),
-	)
-}
-
-func getSafeACMECAServer(caServerSrc string) string {
-	if len(caServerSrc) == 0 {
-		return DefaultAcmeCAServer
-	}
-
-	if strings.HasPrefix(caServerSrc, "https://acme-v01.api.letsencrypt.org") {
-		caServer := strings.Replace(caServerSrc, "v01", "v02", 1)
-		log.Warn().Msgf("The CA server %[1]q refers to a v01 endpoint of the ACME API, please change to %[2]q. Fallback to %[2]q.", caServerSrc, caServer)
-		return caServer
-	}
-
-	if strings.HasPrefix(caServerSrc, "https://acme-staging.api.letsencrypt.org") {
-		caServer := strings.Replace(caServerSrc, "https://acme-staging.api.letsencrypt.org", "https://acme-staging-v02.api.letsencrypt.org", 1)
-		log.Warn().Msgf("The CA server %[1]q refers to a v01 endpoint of the ACME API, please change to %[2]q. Fallback to %[2]q.", caServerSrc, caServer)
-		return caServer
-	}
-
-	return caServerSrc
 }

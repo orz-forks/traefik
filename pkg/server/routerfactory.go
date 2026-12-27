@@ -51,20 +51,13 @@ type RouterFactory struct {
 func NewRouterFactory(staticConfiguration static.Configuration, managerFactory *service.ManagerFactory, tlsManager *tls.Manager,
 	observabilityMgr *middleware.ObservabilityMgr, pluginBuilder middleware.PluginsBuilder, dialerManager *tcp.DialerManager,
 ) (*RouterFactory, error) {
-	handlesTLSChallenge := false
-	for _, resolver := range staticConfiguration.CertificatesResolvers {
-		if resolver.ACME != nil && resolver.ACME.TLSChallenge != nil {
-			handlesTLSChallenge = true
-			break
-		}
-	}
-
 	allowACMEByPass := map[string]bool{}
 	readTimeouts := map[string]time.Duration{}
 	defaultTLSOptions := map[string]string{}
 	var entryPointsTCP, entryPointsUDP []string
 	for name, ep := range staticConfiguration.EntryPoints {
-		allowACMEByPass[name] = ep.AllowACMEByPass || !handlesTLSChallenge
+		// This build has no ACME resolver, so Traefik never answers a TLS-ALPN challenge itself.
+		allowACMEByPass[name] = true
 
 		if ep.Transport != nil && ep.Transport.RespondingTimeouts != nil {
 			readTimeouts[name] = time.Duration(ep.Transport.RespondingTimeouts.ReadTimeout)

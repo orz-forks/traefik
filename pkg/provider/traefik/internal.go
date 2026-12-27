@@ -88,62 +88,9 @@ func (i *Provider) createConfiguration(ctx context.Context) *dynamic.Configurati
 	i.serverTransport(cfg)
 	i.serverTransportTCP(cfg)
 
-	i.acme(cfg)
-
 	cfg.HTTP.Services["noop"] = &dynamic.Service{}
 
 	return cfg
-}
-
-func (i *Provider) acme(cfg *dynamic.Configuration) {
-	allowACMEByPass := map[string]bool{}
-	for name, ep := range i.staticCfg.EntryPoints {
-		allowACMEByPass[name] = ep.AllowACMEByPass
-	}
-
-	var eps []string
-	var epsByPass []string
-	uniq := map[string]struct{}{}
-	for _, resolver := range i.staticCfg.CertificatesResolvers {
-		if resolver.ACME != nil && resolver.ACME.HTTPChallenge != nil && resolver.ACME.HTTPChallenge.EntryPoint != "" {
-			if _, ok := uniq[resolver.ACME.HTTPChallenge.EntryPoint]; ok {
-				continue
-			}
-			uniq[resolver.ACME.HTTPChallenge.EntryPoint] = struct{}{}
-
-			if allowByPass, ok := allowACMEByPass[resolver.ACME.HTTPChallenge.EntryPoint]; ok && allowByPass {
-				epsByPass = append(epsByPass, resolver.ACME.HTTPChallenge.EntryPoint)
-				continue
-			}
-
-			eps = append(eps, resolver.ACME.HTTPChallenge.EntryPoint)
-		}
-	}
-
-	if len(eps) > 0 {
-		rt := &dynamic.Router{
-			Rule: "PathPrefix(`/.well-known/acme-challenge/`)",
-			// "default" stands for the default rule syntax in Traefik v3, i.e. the v3 syntax.
-			RuleSyntax:  "default",
-			EntryPoints: eps,
-			Service:     "acme-http@internal",
-			Priority:    math.MaxInt,
-		}
-
-		cfg.HTTP.Routers["acme-http"] = rt
-		cfg.HTTP.Services["acme-http"] = &dynamic.Service{}
-	}
-
-	if len(epsByPass) > 0 {
-		rt := &dynamic.Router{
-			Rule:        "PathPrefix(`/.well-known/acme-challenge/`)",
-			EntryPoints: epsByPass,
-			Service:     "acme-http@internal",
-		}
-
-		cfg.HTTP.Routers["acme-http-bypass"] = rt
-		cfg.HTTP.Services["acme-http"] = &dynamic.Service{}
-	}
 }
 
 func (i *Provider) redirection(ctx context.Context, cfg *dynamic.Configuration) {
